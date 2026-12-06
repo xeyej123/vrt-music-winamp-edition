@@ -264,6 +264,9 @@ static LRESULT CALLBACK dispatchProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  }else if(!wcscmp(op,L"QUEUE_START")){
   wa(_wtoi(p),121);
   SendMessageW(plugin.winamp,WM_COMMAND,40045,0);
+ }else if(!wcscmp(op,L"SKIP_FAILED")){
+  const wchar_t *current=(const wchar_t*)wa(wa(0,125),214);
+  if(current&&!wcscmp(current,p))SendMessageW(plugin.winamp,WM_COMMAND,40048,0);
  }else if(!wcscmp(op,L"SIGNED_IN")&&view)fetch();
  else if(!wcscmp(op,L"EXIT"))PostMessageW(plugin.winamp,WM_CLOSE,0,0);
  else if(!wcscmp(op,L"STATUS")){

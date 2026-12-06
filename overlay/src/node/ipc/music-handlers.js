@@ -1,6 +1,7 @@
 const { parseRotorSessionTracks, unwrapRotorSessionResult } = require('yandex-music-client/rotorSession');
 const { ipcMain } = require('electron');
-const { getTrackUrl } = require('yandex-music-client/trackUrl');
+const axios = require('axios');
+const { getTrackUrl, createTrackURL } = require('yandex-music-client/trackUrl');
 const mainWindow = require('../main-window');
 const playbackState = require('../playback-state');
 const userData = require('../user-data');
@@ -146,15 +147,8 @@ function registerMusicHandlers(client, accountReady) {
     }).catch(logError('discord'));
   };
 
-  music('getTrackByID', async (event, trackid) => {
-    if (trackid.includes('blob')) {
-      return trackid;
-    }
-
+  function reportPlayback(trackid) {
     playbackState.nowPlaying = trackid;
-
-    const data = await getTrackUrl(client, trackid);
-
     // Статистика прослушивания и метаданные не должны задерживать или
     // ломать воспроизведение, поэтому их ошибки только логируются.
     client.tracks.playAudio({
@@ -168,7 +162,28 @@ function registerMusicHandlers(client, accountReady) {
     if (!/^.*-.*-.*-.*-.*$/.test(trackid)) {
       updateTrackMetadata(trackid).catch(logError('trackMetadata'));
     }
+  }
 
+  music('resolveNativeAudio', async (_, trackid) => {
+    const request = client.tracks.getDownloadInfo(trackid);
+    const deadline = setTimeout(() => request.cancel(), 7000);
+    let response;
+    try { response = await request; }
+    finally { clearTimeout(deadline); }
+    const mp3 = response.result.find(info => info.codec === 'mp3' && !info.preview);
+    if (!mp3) throw new Error('Яндекс Музыка не вернула полный MP3');
+    const url = new URL(mp3.downloadInfoUrl);
+    url.searchParams.set('format', 'json');
+    const { data } = await axios.get(url.toString(), { headers: client.request.config.HEADERS, timeout: 7000 });
+    return createTrackURL(data);
+  }, 'Не удалось подготовить аудио');
+
+  music('nativeAudioStarted', async (_, trackid) => reportPlayback(trackid));
+
+  music('getTrackByID', async (event, trackid) => {
+    if (trackid.includes('blob')) return trackid;
+    const data = await getTrackUrl(client, trackid);
+    reportPlayback(trackid);
     return data;
   }, 'Не удалось загрузить трек');
 

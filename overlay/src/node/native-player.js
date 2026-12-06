@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { app, dialog } = require('electron');
-const axios = require('axios');
+const { createAudioCache } = require('./audio-cache');
 const { callMusic } = require('./ipc/music-handlers');
 const userData = require('./user-data');
 
@@ -59,6 +59,8 @@ exports.launch=async function launch({login,classic}) {
   let socket, child, generation=0, section=0, rows=[], sort=-1, reverse=false;
   let switching=false, collection=null, playRequest=0, wave=null, mediaNumber=0;
   const media=new Map();
+  const audioCache=createAudioCache(id=>callMusic('resolveNativeAudio',id));
+  let queueTail;
   const pendingLikes=new Map();
   let listTerm='';
   const line=(...parts)=>{if(socket&&!socket.destroyed)socket.write(parts.map(clean).join('\t')+'\n');};
@@ -92,7 +94,10 @@ exports.launch=async function launch({login,classic}) {
   }
   function enqueue(track, waveIndex) {
     const key = '/' + nonce + '/' + (++mediaNumber) + '.mp3';
-    media.set(key, { track, waveIndex, wave: Number.isInteger(waveIndex) ? wave : null });
+    const item={track, waveIndex, wave:Number.isInteger(waveIndex)?wave:null};
+    if(queueTail)queueTail.next=item;
+    queueTail=item;
+    media.set(key,item);
     const [title, artist, , length] = fields(track);
     line('QUEUE_ITEM', 0, 'http://127.0.0.1:' + server.address().port + key,
       [artist, title].filter(Boolean).join(' – '), length);
@@ -103,6 +108,7 @@ exports.launch=async function launch({login,classic}) {
     const playable = tracks.filter(t => t?.id);
     if (!playable.length) return false;
     wave = newWave;
+    queueTail = null;
     media.clear();
     line('QUEUE_RESET', 0);
     playable.forEach((track, i) => enqueue(track, i));
@@ -162,12 +168,24 @@ exports.launch=async function launch({login,classic}) {
       void replenish(wave);
     }
     try{
-      const url=await callMusic('getTrackByID',String(track.id));
-      const audio=await axios({url,method:req.method,responseType:'stream',timeout:25000,headers:req.headers.range?{Range:req.headers.range}:{},
-        validateStatus:status=>[200,206,416].includes(status)});
-      const headers={};for(const k of ['content-length','content-type','content-range','accept-ranges'])if(audio.headers[k])headers[k]=audio.headers[k];
-      res.writeHead(audio.status,headers);res.on('close',()=>audio.data.destroy());audio.data.on('error',()=>res.destroy());audio.data.pipe(res);
-    }catch{if(!res.headersSent)res.writeHead(502);res.end();line('MSG',generation,'Не удалось загрузить аудио. Проверьте подписку и соединение.');}
+      await audioCache.serve(String(track.id),req,res);
+      if(req.method==='GET'&&res.statusCode<400&&media.get(req.url)===item){
+        if(!item.reported){
+          item.reported=true;
+          void callMusic('nativeAudioStarted',String(track.id)).catch(()=>{});
+        }
+        if(item.next)audioCache.prefetch(String(item.next.track.id));
+      }
+    }catch{
+      if(res.destroyed)return;
+      if(!res.headersSent)res.writeHead(502);
+      res.end();
+      if(req.method==='GET'&&!item.failed){
+        item.failed=true;
+        if(item.next)line('SKIP_FAILED',0,'http://127.0.0.1:'+server.address().port+req.url);
+        line('MSG',generation,'Не удалось загрузить трек. Проверьте соединение.');
+      }
+    }
   });
   const pipe=net.createServer(s=>{
     if(socket&&!socket.destroyed){s.destroy();return;}socket=s;
@@ -261,8 +279,11 @@ exports.launch=async function launch({login,classic}) {
     dialog.showErrorBox('Winamp Modern','Winamp не загрузил модуль Яндекс Музыки.');
   }, 20000);
   const wavePoll=setInterval(()=>{if(wave)line('STATUS',0);},2000);
-  const close=()=>{clearTimeout(startupTimeout);clearInterval(wavePoll);socket?.destroy();pipe.close();server.close();};
-  child.once('error',err=>{close();dialog.showErrorBox('Winamp Modern',err.message);app.quit();});
-  child.once('exit',()=>{close();if(switching)classic();else app.quit();});
+  const close=()=>{
+    clearTimeout(startupTimeout);clearInterval(wavePoll);socket?.destroy();pipe.close();server.close();
+    return audioCache.close();
+  };
+  child.once('error',async err=>{await close();dialog.showErrorBox('Winamp Modern',err.message);app.quit();});
+  child.once('exit',async()=>{await close();if(switching)classic();else app.quit();});
   app.once('before-quit',()=>line('EXIT',0));
 };
