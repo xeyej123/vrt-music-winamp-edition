@@ -59,6 +59,8 @@ exports.launch=async function launch({login,classic}) {
   let socket, child, generation=0, section=0, rows=[], sort=-1, reverse=false;
   let switching=false, collection=null, playRequest=0, wave=null, mediaNumber=0;
   const media=new Map();
+  const pendingLikes=new Map();
+  let listTerm='';
   const line=(...parts)=>{if(socket&&!socket.destroyed)socket.write(parts.map(clean).join('\t')+'\n');};
   const services=['',null,'getLikedTracks','getUserPlaylists','getUserAlbums','getUserArtists','catalogSearch','getHistory'];
   const fields=t=>[t.title||t.name||'',Array.isArray(t.artists)?t.artists.map(a=>a.name).join(', '):t.artists||'',
@@ -68,6 +70,25 @@ exports.launch=async function launch({login,classic}) {
     line('CLEAR',generation);
     rows.forEach((t,i)=>{const [title,artist,album,n]=fields(t);line('ROW',generation,i,title,artist,album,n?Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'');});
     line('MSG',generation,rows.length+' записей');
+  }
+  async function changeLike(track, liked, requestedView) {
+    const id=String(track.id);
+    const previous=pendingLikes.get(id);
+    const request=(previous||Promise.resolve()).catch(()=>{}).then(()=>
+      callMusic('libraryLike',{ids:[id],like:liked}));
+    pendingLikes.set(id,request);
+    try {
+      await request;
+      if(requestedView!==generation)return;
+      if(section===2){
+        rows=rows.filter(item=>String(item.id)!==id);
+        if(liked&&fields(track).join(' ').toLowerCase().includes(listTerm.toLowerCase()))rows.unshift(track);
+        display();
+      }
+      line('MSG',requestedView,liked?'Трек добавлен в «Мне нравится».':'Трек удалён из «Мне нравится».');
+    } finally {
+      if(pendingLikes.get(id)===request)pendingLikes.delete(id);
+    }
   }
   function enqueue(track, waveIndex) {
     const key = '/' + nonce + '/' + (++mediaNumber) + '.mp3';
@@ -184,6 +205,7 @@ exports.launch=async function launch({login,classic}) {
           generation=n;
           line("ACCOUNT", n, userData.yaAuthToken ? 1 : 0);
           const nextSection=Number(args[0]),term=(args[1]||'').trim();
+          listTerm=term;
           if(section!==nextSection || !term)collection=null;
           section=nextSection;rows=[];sort=-1;
           if(collection && term){rows=collection.filter(t=>fields(t).join(' ').toLowerCase().includes(term.toLowerCase()));display();return;}
@@ -196,6 +218,14 @@ exports.launch=async function launch({login,classic}) {
           rows=all.filter(t=>section===6||!term||fields(t).join(' ').toLowerCase().includes(term.toLowerCase()));display();return;
         }
         if(n!==generation)return;
+        if(op==='LIKE_CURRENT'){
+          const prefix='http://127.0.0.1:'+server.address().port;
+          const url=args[0]||'';
+          const item=url.startsWith(prefix+'/')&&media.get(url.slice(prefix.length));
+          if(!item){line('MSG',n,'Включите трек из Яндекс Музыки.');return;}
+          await changeLike(item.track,true,n);
+          return;
+        }
         if(op==='WAVE'){
           const request=++playRequest;
           const {radioSessionId, tracks}=await callMusic('nativeWave');
@@ -209,7 +239,7 @@ exports.launch=async function launch({login,classic}) {
         if(op==='SORT'){reverse=sort===+args[0]&&!reverse;sort=+args[0];display();return;}
         const index=Number(op==='PLAY_FROM'?args[0]:args[1]);
         const track=rows[index];if(!track)return;
-        if(op==='LIKE'&&!track.collection){await callMusic('libraryLike',{ids:[String(track.id)],like:args[0]==='1'});line('MSG',n,'Отметка сохранена');return;}
+        if(op==='LIKE'&&!track.collection){await changeLike(track,args[0]==='1',n);return;}
         if(op==='PLAY_FROM'||op==='CHOOSE'){
           if(track.collection){
             const result=await callMusic('collectionTracks',track);

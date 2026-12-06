@@ -74,8 +74,21 @@ function registerMusicHandlers(client, accountReady) {
   });
   music('catalogSearch', async (_, query) => (await client.search.search(query, 0, 'track')).result.tracks?.results || []);
   music('libraryLike', async (_, { ids, like }) => {
-    const method = like ? 'likeTracks' : 'removeLikedTracks';
-    await client.tracks[method](accountData.uid, {'track-ids': ids});
+    const trackIds = Array.from(new Set(ids.filter(id => id != null && id !== '').map(String)));
+    if (!trackIds.length) return;
+    const body = new URLSearchParams(trackIds.map(id => ['track-ids', id]));
+    const action = like ? 'add-multiple' : 'remove';
+    const response = await client.request.request({
+      method: 'POST',
+      url: '/users/{userId}/likes/tracks/' + action,
+      path: { userId: accountData.uid },
+      mediaType: 'application/x-www-form-urlencoded',
+      body: body.toString(),
+    });
+    const result = response?.result ?? response;
+    if (result !== undefined && result !== 'ok' && result?.revision == null) {
+      throw new Error('Яндекс Музыка не подтвердила изменение отметки');
+    }
   });
   music('collectionTracks', async (_, item) => {
     if (item.collection === 'album') return (await client.albums.getAlbumsWithTracks(item.id)).result.volumes.flat();

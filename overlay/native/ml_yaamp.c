@@ -21,7 +21,7 @@ static HANDLE pipeHandle=INVALID_HANDLE_VALUE,thread;
 static INT_PTR skin;
 static int nodes[8],section,generation;
 static wchar_t *sections[]={L"Яндекс Музыка",L"Моя волна",L"Мне нравится",L"Мои плейлисты",L"Альбомы",L"Исполнители",L"Поиск",L"История"};
-enum { CMD_LOGIN=11,CMD_SEARCH,CMD_PLAY,CMD_QUEUE,CMD_CLASSIC,CMD_LIKE,CMD_UNLIKE,CMD_BACK,CMD_WAVE };
+enum { CMD_LOGIN=11,CMD_SEARCH,CMD_PLAY,CMD_QUEUE,CMD_CLASSIC,CMD_LIKE,CMD_UNLIKE,CMD_BACK,CMD_WAVE,CMD_LIKE_CURRENT };
 static LRESULT ml(WPARAM p,LPARAM id){return SendMessageW(plugin.library,WM_USER+0x1000,p,id);}
 static LRESULT wa(WPARAM p,LPARAM id){return SendMessageW(plugin.winamp,WM_USER,p,id);}
 typedef struct TrackTitle {
@@ -97,6 +97,14 @@ static void selectItems(BOOL play){
  }
 }
 static void command(int cmd){
+ if(cmd==CMD_LIKE_CURRENT){
+  if(!signedIn){SetWindowTextW(notice,L"Для отметки нужен вход в Яндекс Музыку.");return;}
+  INT_PTR state=wa(0,104);
+  const wchar_t *url=state==1||state==3?(const wchar_t*)wa(0,3031):NULL;
+  if(!url||!url[0]){SetWindowTextW(notice,L"Сначала включите трек из Яндекс Музыки.");return;}
+  sendLine(L"LIKE_CURRENT",generation,url);
+  return;
+ }
  if(cmd==CMD_WAVE){
   if(!signedIn){sendLine(L"LOGIN",0,L"");return;}
   SetWindowTextW(notice,L"Запускаем Мою волну…");
@@ -135,7 +143,7 @@ static int scaled(HWND w,int pixels){
 static void layout(HWND w){
  RECT frame;GetClientRect(w,&frame);
  int width=frame.right,height=frame.bottom,gap=scaled(w,8),head=scaled(w,32);
- int button=scaled(w,72),line=scaled(w,23),classic=scaled(w,57),wave=scaled(w,93);
+ int button=scaled(w,72),line=scaled(w,23),classic=scaled(w,57),wave=scaled(w,93),like=scaled(w,140);
  MoveWindow(GetDlgItem(w,IDC_SECTION_ICON),gap,scaled(w,8),scaled(w,16),scaled(w,16),TRUE);
  MoveWindow(GetDlgItem(w,IDC_HEADING),scaled(w,30),scaled(w,7),max(0,width-wave-(signedIn?0:button)-scaled(w,53)),line,TRUE);
  HWND login=GetDlgItem(w,CMD_LOGIN);
@@ -159,8 +167,11 @@ static void layout(HWND w){
   ListView_SetColumnWidth(table,2,max(scaled(w,72),usable-length-name-artist));
   ListView_SetColumnWidth(table,3,length);
  }
- MoveWindow(notice,gap,hasTable?max(0,height-line):head+gap,max(1,width-classic-3*gap),
+ int footer=max(0,height-line-scaled(w,2));
+ MoveWindow(notice,gap,hasTable?footer:head+gap,
+  max(1,width-(hasTable?classic+like+4*gap:2*gap)),
   hasTable?line:max(24,height-head-2*line),TRUE);
+ MoveWindow(GetDlgItem(w,CMD_LIKE_CURRENT),max(0,width-classic-like-2*gap),footer,like,line,TRUE);
  MoveWindow(GetDlgItem(w,CMD_CLASSIC),max(0,width-classic-gap),max(0,height-line-scaled(w,2)),classic,line,TRUE);
 }
 
@@ -189,6 +200,7 @@ static LRESULT CALLBACK viewProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   control(w,L"BUTTON",section==6?L"Найти":L"Фильтр",WS_TABSTOP,CMD_SEARCH);
   control(w,L"BUTTON",L"Моя волна",WS_TABSTOP,CMD_WAVE);
   control(w,L"BUTTON",L"Войти",WS_TABSTOP,CMD_LOGIN);
+  control(w,L"BUTTON",L"♥ В «Мне нравится»",WS_TABSTOP,CMD_LIKE_CURRENT);
   control(w,L"BUTTON",L"Classic",WS_TABSTOP,CMD_CLASSIC);
   table=control(w,WC_LISTVIEWW,L"",LVS_REPORT|LVS_SHOWSELALWAYS|WS_TABSTOP,IDC_TABLE);
   ListView_SetExtendedListViewStyle(table,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
@@ -215,7 +227,7 @@ static LRESULT CALLBACK viewProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   break;}
  case WM_CONTEXTMENU:if((HWND)wp==table){
   HMENU m=CreatePopupMenu();AppendMenuW(m,0,CMD_PLAY,L"Воспроизвести / открыть");AppendMenuW(m,0,CMD_QUEUE,L"Добавить в очередь");
-  AppendMenuW(m,0,CMD_LIKE,L"Мне нравится");AppendMenuW(m,0,CMD_UNLIKE,L"Удалить из любимых");
+  AppendMenuW(m,0,CMD_LIKE,L"Добавить в «Мне нравится»");AppendMenuW(m,0,CMD_UNLIKE,L"Удалить из «Мне нравится»");
   command(TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,(short)LOWORD(lp),(short)HIWORD(lp),0,w,NULL));DestroyMenu(m);return 0;}break;
  case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED)command(LOWORD(wp));return 0;
  case WM_DESTROY:if(w==view){if(skin)ml(skin,0x501);skin=0;view=NULL;table=NULL;notice=NULL;generation++;}
