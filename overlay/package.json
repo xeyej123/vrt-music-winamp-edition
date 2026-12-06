@@ -1,0 +1,134 @@
+{
+  "name": "vrt-music-winamp-edition",
+  "version": "0.3.1",
+  "description": "VRT MUSIC WINAMP EDITION",
+  "main": "main.js",
+  "targets": {
+    "main": false
+  },
+  "scripts": {
+    "copy": "xcopy bundled dist /e /Y && xcopy res dist /e /Y",
+    "clean": "rmdir /s /q node_modules && del /f yarn.lock && yarn cache clean && yarn install",
+    "clean:build": "node scripts/clean.js dist artifacts",
+    "clean:dist": "node scripts/clean.js dist",
+    "build": "yarn run clean:dist && yarn run build:webamp && yarn run copy && yarn build:src",
+    "build:webamp": "node scripts/build-webamp.js",
+    "build:src": "parcel build --no-source-maps --public-url ./ ./src/index.html",
+    "watch": "npx parcel watch --public-url ./ --hmr-hostname 127.0.0.1 --hmr-port 54439 ./src/index.html",
+    "test": "jest",
+    "electron": "./node_modules/.bin/electron .",
+    "start": "yarn run build && electron .",
+    "prepack:win": "yarn run clean:build && yarn run build",
+    "pack:win": "electron-builder build -w --x64 --config.win.signAndEditExecutable=false",
+    "pack:linux": "electron-builder build -l --x64 --config.npmRebuild=false",
+    "pack:mac": "electron-builder build -m --x64",
+    "pack": "yarn run pack:win && yarn run pack:linux && yarn run pack:mac",
+    "dist": "yarn run build && build --x64",
+    "deploy-webamp": "yarn run build:webamp"
+  },
+  "homepage": "https://yaamp.ru",
+  "repository": "https://github.com/umnik1/yaamp",
+  "author": "Maksim Chingin <colorless-unknown@yandex.ru>",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.18.0",
+    "discord-rpc": "^4.0.1",
+    "electron-is-dev": "^1.2.0",
+    "electron-log": "^4.4.8",
+    "electron-updater": "^4.6.5",
+    "encoding": "^0.1.13",
+    "form-data": "^4.0.6",
+    "html-to-text": "^4.0.0",
+    "left-clicky": "0.1.1",
+    "mime-types": "^2.1.35",
+    "yandex-music-client": "github:umnik1/yandex-music-client"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^18.19.80",
+    "@types/webdriverio": "^4.13.3",
+    "electron": "^13.6.9",
+    "electron-builder": "^24.13.3",
+    "electron-builder-squirrel-windows": "^24.13.3",
+    "electron-debug": "^3.2.0",
+    "eslint": "^8.57.1",
+    "jest": "^29.7.0",
+    "parcel": "^2.14.4",
+    "process": "^0.11.10",
+    "rcedit": "4.0.1",
+    "spectron": "^13.0.0",
+    "ts-jest": "^29.2.6",
+    "typescript": "^5.7.3"
+  },
+  "browserslist": [
+    "Chrome 69"
+  ],
+  "build": {
+    "appId": "org.vrtmusic.winampedition",
+    "productName": "VRT MUSIC WINAMP EDITION",
+    "copyright": "Copyright © 2025 Maksim Chingin",
+    "files": [
+      "main.js",
+      "package.json",
+      "src/node/**/*",
+      "res/icon.png",
+      "dist/**/*",
+      "!dist/**/*.map",
+      "!dist/.gitignore",
+      "!dist/skins/base-2.91${/*}",
+      "!dist/skins/.gitignore",
+      "native/ml_yaamp.dll",
+      "!dist/mp3/**",
+      "LICENSE"
+    ],
+    "directories": {
+      "buildResources": "res",
+      "output": "artifacts"
+    },
+    "afterPack": "./scripts/after-pack.js",
+    "mac": {
+      "category": "public.app-category.music",
+      "target": "pkg"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "icon.ico"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo"
+    },
+    "nsis": {
+      "shortcutName": "VRT MUSIC WINAMP EDITION",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "VRT MUSIC WINAMP EDITION Setup.exe"
+    },
+    "portable": {
+      "artifactName": "VRT MUSIC WINAMP EDITION.exe"
+    }
+  },
+  "jest": {
+    "preset": "ts-jest",
+    "testEnvironment": "node",
+    "transform": {
+      "^.+\\.tsx?$": "ts-jest"
+    },
+    "testRegex": "(/__tests__/.*(\\.|/)spec)\\.tsx?$",
+    "moduleFileExtensions": [
+      "ts",
+      "tsx",
+      "js",
+      "jsx",
+      "json",
+      "node"
+    ]
+  },
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
+}

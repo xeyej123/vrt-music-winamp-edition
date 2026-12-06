@@ -1,0 +1,11 @@
+node_modules
+.cache
+.parcel-cache
+skin.json
+token.json
+artifacts
+session.bin
+native/*.dll
+native/*.lib
+native/*.pdb
+native/*.res
