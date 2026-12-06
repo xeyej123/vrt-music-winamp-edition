@@ -65,11 +65,11 @@ function registerMusicHandlers(client, accountReady) {
 
   music('nativeWave', async () => {
     const seeds = userData.settingsData.wheelSeeds || DEFAULT_WHEEL_SEEDS;
-    const { radioSessionId, tracks } = await client.rotor.getRotorSessionTracksBySeed({seeds}, 2);
-    return { radioSessionId, tracks };
+    const { session, tracks } = await client.rotor.getNewRotorSessionTracks({seeds});
+    return { radioSessionId: session?.radioSessionId, tracks };
   });
-  music('nativeWaveNext', async (_, radioSessionId, queue) => {
-    const session = unwrapRotorSessionResult(await client.rotor.getRotorSessionTracks(radioSessionId, queue));
+  music('nativeWaveNext', async (_, radioSessionId, firstTrackId) => {
+    const session = unwrapRotorSessionResult(await client.rotor.getRotorSessionTracks(radioSessionId, [firstTrackId]));
     return parseRotorSessionTracks(session);
   });
   music('catalogSearch', async (_, query) => (await client.search.search(query, 0, 'track')).result.tracks?.results || []);

@@ -24,6 +24,24 @@ static wchar_t *sections[]={L"Яндекс Музыка",L"Моя волна",L"
 enum { CMD_LOGIN=11,CMD_SEARCH,CMD_PLAY,CMD_QUEUE,CMD_CLASSIC,CMD_LIKE,CMD_UNLIKE,CMD_BACK,CMD_WAVE };
 static LRESULT ml(WPARAM p,LPARAM id){return SendMessageW(plugin.library,WM_USER+0x1000,p,id);}
 static LRESULT wa(WPARAM p,LPARAM id){return SendMessageW(plugin.winamp,WM_USER,p,id);}
+typedef struct TrackTitle {
+ struct TrackTitle *next;
+ wchar_t *url,*title;
+ int length;
+} TrackTitle;
+static TrackTitle *titles;
+
+static void clearTitles(void){
+ while(titles){TrackTitle *entry=titles;titles=entry->next;free(entry->url);free(entry->title);free(entry);}
+}
+
+static void rememberTitle(const AudioFile *audio){
+ TrackTitle *entry=calloc(1,sizeof(*entry));
+ if(!entry)return;
+ entry->url=_wcsdup(audio->url);entry->title=_wcsdup(audio->title);
+ if(!entry->url||!entry->title){free(entry->url);free(entry->title);free(entry);return;}
+ entry->length=audio->length;entry->next=titles;titles=entry;
+}
 static BOOL transfer(BOOL writing,char *bytes,DWORD count,DWORD *done){
  OVERLAPPED op={0};op.hEvent=CreateEventW(NULL,TRUE,FALSE,NULL);
  BOOL ok=writing?WriteFile(pipeHandle,bytes,count,done,&op):ReadFile(pipeHandle,bytes,count,done,&op);
@@ -36,6 +54,23 @@ static void sendLine(const wchar_t *verb,int n,const wchar_t *arg){
  for(wchar_t *p=buf;*p;p++)if(*p==L'\r'||*p==L'\n')*p=L' ';
  int len=WideCharToMultiByte(CP_UTF8,0,buf,-1,bytes,sizeof(bytes)-1,0,0);
  if(len>0&&pipeHandle!=INVALID_HANDLE_VALUE){bytes[len-1]='\n';transfer(TRUE,bytes,len,&done);}
+}
+static LRESULT CALLBACK playerProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR ref){
+ if(msg==WM_USER&&lp==851&&wp){
+  struct {const wchar_t *filename;wchar_t *title;int length,format;} *request=(void*)wp;
+  for(TrackTitle *entry=titles;entry;entry=entry->next){
+   if(request->filename&&request->title&&!wcscmp(entry->url,request->filename)){
+    wcsncpy(request->title,entry->title,1023);request->title[1023]=0;
+    request->length=entry->length>0?entry->length:-1;
+    return TRUE;
+   }
+  }
+ }
+ if(msg==WM_USER&&lp==3043&&wp){
+  struct {int elapsed,fullStop;} *status=(void*)wp;
+  sendLine(status->fullStop?L"EOF":L"STOP",(int)wa(0,124),L"");
+ }
+ return DefSubclassProc(hwnd,msg,wp,lp);
 }
 static DWORD WINAPI receive(void *unused){
  char buf[4096],line[65536];DWORD n;size_t used=0;
@@ -208,16 +243,23 @@ static LRESULT CALLBACK dispatchProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  if(!wcscmp(op,L"QUEUE_RESET")){
   SendMessageW(plugin.winamp,WM_COMMAND,40047,0);
   wa(0,101);
+  clearTitles();
  }else if(!wcscmp(op,L"QUEUE_ITEM")){
   const wchar_t *url=field(&p),*title=field(&p);
   AudioFile audio={url,title,L"mp3",_wtoi(p)};
+  rememberTitle(&audio);
   wa((WPARAM)&audio,1100);
  }else if(!wcscmp(op,L"QUEUE_START")){
   wa(_wtoi(p),121);
   SendMessageW(plugin.winamp,WM_COMMAND,40045,0);
  }else if(!wcscmp(op,L"SIGNED_IN")&&view)fetch();
  else if(!wcscmp(op,L"EXIT"))PostMessageW(plugin.winamp,WM_CLOSE,0,0);
- else if(!wcscmp(op,L"STATUS")){wchar_t state[96];swprintf(state,96,L"%lld\t%lld",(long long)wa(0,104),(long long)wa(0,124));sendLine(L"STATUS",seq,state);}
+ else if(!wcscmp(op,L"STATUS")){
+  wchar_t state[2150];int position=(int)wa(0,125);
+  const wchar_t *url=(const wchar_t*)wa(position,214);
+  swprintf(state,2150,L"%lld\t%lld\t%d\t%.2000ls",(long long)wa(0,104),(long long)wa(0,124),position,url?url:L"");
+  sendLine(L"STATUS",seq,state);
+ }
  else if(view&&seq==generation){
   if(!wcscmp(op,L"ACCOUNT")){signedIn=_wtoi(p)!=0;layout(view);}
   if(!wcscmp(op,L"MSG"))SetWindowTextW(notice,p);
@@ -236,9 +278,10 @@ static int init(void){
  dispatcher=CreateWindowW(c.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,NULL,plugin.dll,NULL);
  c.lpszClassName=L"YaampMusicLibrary";c.lpfnWndProc=viewProc;c.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);c.hCursor=LoadCursor(NULL,IDC_ARROW);RegisterClassW(&c);
  thread=CreateThread(NULL,0,receive,NULL,0,NULL);
+ SetWindowSubclass(plugin.winamp,playerProc,1,0);
  sendLine(L"READY",0,L"");SetTimer(dispatcher,1,1000,NULL);return 0;
 }
-static void quit(void){if(thread){CancelIoEx(pipeHandle,NULL);WaitForSingleObject(thread,3000);CloseHandle(pipeHandle);CloseHandle(thread);}
+static void quit(void){RemoveWindowSubclass(plugin.winamp,playerProc,1);clearTitles();if(thread){CancelIoEx(pipeHandle,NULL);WaitForSingleObject(thread,3000);CloseHandle(pipeHandle);CloseHandle(thread);}
  if(dispatcher)DestroyWindow(dispatcher);UnregisterClassW(L"YaampMusicLibrary",plugin.dll);UnregisterClassW(L"YaampPipeDispatch",plugin.dll);}
 static INT_PTR message(int msg,INT_PTR a,INT_PTR b,INT_PTR c){
  if(msg==0x100)for(int i=0;i<8;i++)if(nodes[i]&&a==nodes[i]){section=i;return (INT_PTR)CreateWindowW(L"YaampMusicLibrary",L"",WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN,0,0,300,200,(HWND)b,NULL,plugin.dll,NULL);}

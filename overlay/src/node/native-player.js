@@ -89,27 +89,46 @@ exports.launch=async function launch({login,classic}) {
     return true;
   }
 
-  async function replenish(current, position) {
-    if (!current || wave !== current || !current.id || current.pending ||
-        current.tracks.length - position > 4 || Date.now() < current.retryAt) return;
+  async function replenish(current) {
+    if (!current || wave !== current || current.pending ||
+        (!current.resume && current.tracks.length - current.position > 8) ||
+        Date.now() < current.retryAt) return;
     current.pending = true;
     try {
-      const queued = current.tracks.slice(position).map(t => String(t.id));
-      const batch = await callMusic('nativeWaveNext', current.id, queued);
+      const previousCursor = current.cursor;
+      let batch;
+      if (current.id && previousCursor && !current.restartSession) {
+        batch = await callMusic('nativeWaveNext', current.id, previousCursor);
+      } else {
+        const freshSession = await callMusic('nativeWave');
+        current.id = freshSession.radioSessionId;
+        current.restartSession = false;
+        batch = freshSession.tracks;
+      }
       if (wave !== current) return;
+      current.cursor = batch.find(t => t?.id)?.id;
+      const recent = new Set(current.tracks.slice(-160).map(t => String(t.id)));
       const fresh = batch.filter(t => {
-        if (!t?.id || current.ids.has(String(t.id))) return false;
-        current.ids.add(String(t.id));
+        if (!t?.id || recent.has(String(t.id))) return false;
+        recent.add(String(t.id));
         return true;
       });
-      if (!fresh.length) current.retryAt = Date.now() + 5000;
+      if (!fresh.length) {
+        current.restartSession = !current.cursor || String(current.cursor) === String(previousCursor);
+        current.retryAt = Date.now() + 1500;
+      }
       for (const track of fresh) {
         const index = current.tracks.push(track) - 1;
         enqueue(track, index);
       }
+      if (fresh.length && current.resume) {
+        line('QUEUE_START', 0, current.resume);
+        current.resume = 0;
+      }
     } catch {
-      current.retryAt = Date.now() + 10000;
-      line('MSG', generation, 'Не удалось продолжить Мою волну. Нажмите «Моя волна», чтобы перезапустить.');
+      current.retryAt = Date.now() + 5000;
+      current.restartSession = true;
+      if (wave === current && current.resume) line('MSG', generation, 'Восстанавливаем соединение с Моей волной…');
     } finally {current.pending = false;}
   }
 
@@ -117,7 +136,10 @@ exports.launch=async function launch({login,classic}) {
     const item=media.get(req.url);
     if(!item||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return;}
     const {track, wave: sourceWave, waveIndex} = item;
-    if (req.method === 'GET') void replenish(sourceWave, waveIndex);
+    if (req.method === 'GET' && sourceWave && wave === sourceWave) {
+      wave.position = waveIndex;
+      void replenish(wave);
+    }
     try{
       const url=await callMusic('getTrackByID',String(track.id));
       const audio=await axios({url,method:req.method,responseType:'stream',timeout:25000,headers:req.headers.range?{Range:req.headers.range}:{},
@@ -134,6 +156,25 @@ exports.launch=async function launch({login,classic}) {
       const [op,seq,...args]=request.split('\t');const n=Number(seq);
       try{
         if(op==='READY'){clearTimeout(startupTimeout);return;}
+        if(op==='STOP'){if(wave)wave.resume=0;return;}
+        if(op==='EOF'){
+          if(wave && n>0 && wave.position===wave.tracks.length-1){
+            wave.resume=n;
+            void replenish(wave);
+          }
+          return;
+        }
+        if(op==='STATUS'){
+          if(!wave)return;
+          const prefix='http://127.0.0.1:'+server.address().port;
+          const url=args[3]||'';
+          const item=url.startsWith(prefix+'/') && media.get(url.slice(prefix.length));
+          if(args[0]==='1' && item?.wave===wave){
+            wave.position=item.waveIndex;
+            void replenish(wave);
+          }else if(wave.resume)void replenish(wave);
+          return;
+        }
         if(op==='LOGIN'){
           if(await login())line('SIGNED_IN',0);
           return;
@@ -160,7 +201,8 @@ exports.launch=async function launch({login,classic}) {
           const {radioSessionId, tracks}=await callMusic('nativeWave');
           if(request!==playRequest)return;
           const playable=tracks.filter(t=>t?.id);
-          const nextWave={id:radioSessionId,tracks:playable,ids:new Set(playable.map(t=>String(t.id))),retryAt:0,pending:false};
+          const nextWave={id:radioSessionId,tracks:playable,cursor:playable[0]?.id,
+            position:0,retryAt:0,pending:false,resume:0,restartSession:false};
           if(!replaceQueue(playable,0,nextWave)){line('MSG',generation,'Моя волна не вернула доступных треков');return;}
           line('MSG',generation,'Моя волна запущена');return;
         }
@@ -188,7 +230,8 @@ exports.launch=async function launch({login,classic}) {
     child.kill();
     dialog.showErrorBox('Winamp Modern','Winamp не загрузил модуль Яндекс Музыки.');
   }, 20000);
-  const close=()=>{clearTimeout(startupTimeout);socket?.destroy();pipe.close();server.close();};
+  const wavePoll=setInterval(()=>{if(wave)line('STATUS',0);},2000);
+  const close=()=>{clearTimeout(startupTimeout);clearInterval(wavePoll);socket?.destroy();pipe.close();server.close();};
   child.once('error',err=>{close();dialog.showErrorBox('Winamp Modern',err.message);app.quit();});
   child.once('exit',()=>{close();if(switching)classic();else app.quit();});
   app.once('before-quit',()=>line('EXIT',0));
