@@ -16,6 +16,7 @@ static HWND dispatcher,view,table,query,notice;
 static HBITMAP sectionIcon;
 static HFONT headingFont;
 static BOOL signedIn;
+static BOOL nativeOnly;
 enum { IDC_QUERY=1, IDC_TABLE=2, IDC_NOTICE=3, IDC_SECTION_ICON=4, IDC_HEADING=5 };
 static HANDLE pipeHandle=INVALID_HANDLE_VALUE,thread;
 static INT_PTR skin;
@@ -143,7 +144,7 @@ static int scaled(HWND w,int pixels){
 static void layout(HWND w){
  RECT frame;GetClientRect(w,&frame);
  int width=frame.right,height=frame.bottom,gap=scaled(w,8),head=scaled(w,32);
- int button=scaled(w,72),line=scaled(w,23),classic=scaled(w,57),wave=scaled(w,93),like=scaled(w,140);
+ int button=scaled(w,72),line=scaled(w,23),classic=nativeOnly?0:scaled(w,57),wave=scaled(w,93),like=scaled(w,140);
  MoveWindow(GetDlgItem(w,IDC_SECTION_ICON),gap,scaled(w,8),scaled(w,16),scaled(w,16),TRUE);
  MoveWindow(GetDlgItem(w,IDC_HEADING),scaled(w,30),scaled(w,7),max(0,width-wave-(signedIn?0:button)-scaled(w,53)),line,TRUE);
  HWND login=GetDlgItem(w,CMD_LOGIN);
@@ -171,8 +172,8 @@ static void layout(HWND w){
  MoveWindow(notice,gap,hasTable?footer:head+gap,
   max(1,width-(hasTable?classic+like+4*gap:2*gap)),
   hasTable?line:max(24,height-head-2*line),TRUE);
- MoveWindow(GetDlgItem(w,CMD_LIKE_CURRENT),max(0,width-classic-like-2*gap),footer,like,line,TRUE);
- MoveWindow(GetDlgItem(w,CMD_CLASSIC),max(0,width-classic-gap),max(0,height-line-scaled(w,2)),classic,line,TRUE);
+ MoveWindow(GetDlgItem(w,CMD_LIKE_CURRENT),max(0,width-classic-like-(nativeOnly?gap:2*gap)),footer,like,line,TRUE);
+ if(!nativeOnly)MoveWindow(GetDlgItem(w,CMD_CLASSIC),max(0,width-classic-gap),footer,classic,line,TRUE);
 }
 
 static LRESULT CALLBACK queryProc(HWND edit,UINT msg,WPARAM key,LPARAM data,UINT_PTR id,DWORD_PTR ref){
@@ -201,7 +202,7 @@ static LRESULT CALLBACK viewProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
   control(w,L"BUTTON",L"Моя волна",WS_TABSTOP,CMD_WAVE);
   control(w,L"BUTTON",L"Войти",WS_TABSTOP,CMD_LOGIN);
   control(w,L"BUTTON",L"♥ В «Мне нравится»",WS_TABSTOP,CMD_LIKE_CURRENT);
-  control(w,L"BUTTON",L"Classic",WS_TABSTOP,CMD_CLASSIC);
+  if(!nativeOnly)control(w,L"BUTTON",L"Classic",WS_TABSTOP,CMD_CLASSIC);
   table=control(w,WC_LISTVIEWW,L"",LVS_REPORT|LVS_SHOWSELALWAYS|WS_TABSTOP,IDC_TABLE);
   ListView_SetExtendedListViewStyle(table,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   const wchar_t *names[]={L"Название",L"Исполнитель",L"Альбом",L"Время"};
@@ -287,6 +288,8 @@ static LRESULT CALLBACK dispatchProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  free(data);return 0;
 }
 static int init(void){
+ wchar_t mode[8]={0};GetEnvironmentVariableW(L"YAAMP_NATIVE_ONLY",mode,8);
+ nativeOnly=!wcscmp(mode,L"1");
  wchar_t pipeName[256];if(!GetEnvironmentVariableW(L"YAAMP_LIBRARY_PIPE",pipeName,256))return 1;
  pipeHandle=CreateFileW(pipeName,GENERIC_READ|GENERIC_WRITE,0,NULL,OPEN_EXISTING,FILE_FLAG_OVERLAPPED,NULL);if(pipeHandle==INVALID_HANDLE_VALUE)return 1;
  WNDCLASSW c={0};c.hInstance=plugin.dll;c.lpszClassName=L"YaampPipeDispatch";c.lpfnWndProc=dispatchProc;RegisterClassW(&c);
@@ -302,5 +305,5 @@ static INT_PTR message(int msg,INT_PTR a,INT_PTR b,INT_PTR c){
  if(msg==0x100)for(int i=0;i<8;i++)if(nodes[i]&&a==nodes[i]){section=i;return (INT_PTR)CreateWindowW(L"YaampMusicLibrary",L"",WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN,0,0,300,200,(HWND)b,NULL,plugin.dll,NULL);}
  return 0;
 }
-static Plugin plugin={0x17,L"VRT MUSIC WINAMP EDITION – Яндекс Музыка",init,quit,message};
+static Plugin plugin={0x17,L"Yaamp Modern – Яндекс Музыка",init,quit,message};
 __declspec(dllexport) Plugin *winampGetMediaLibraryPlugin(void){return &plugin;}

@@ -1,28 +1,28 @@
-# VRT MUSIC WINAMP EDITION
+# Yaamp Modern
 
-Версия Yaamp для Яндекс Музыки с оригинальным Winamp Modern. На Windows приложение использует локально установленный Winamp 5.666 build 3516, открывает отдельный профиль и добавляет Яндекс Музыку в штатную медиатеку. Сеанс Windows защищён DPAPI.
+Яндекс Музыка в оригинальном Winamp Modern. Плагин добавляет в медиатеку «Мою волну», плейлисты, любимые треки и поиск. В плеере отображаются название и исполнитель. Следующий трек загружается заранее.
 
-В версии 0.3.4 VRT загружает треки во временный кэш перед воспроизведением. При обрыве загрузка повторяется, а плеер переходит дальше, если повтор не удался и в очереди есть следующий трек.
+## Скачать для Windows x64
 
-## Сборка для Windows x64
+[Установщик](https://github.com/xeyej123/yaamp-modern/releases/latest/download/Yaamp-Modern-Setup-x64.exe) · [Портативное приложение](https://github.com/xeyej123/yaamp-modern/releases/latest/download/Yaamp-Modern-Portable-x64.exe) · [Все загрузки и SHA-256](https://github.com/xeyej123/yaamp-modern/releases/latest)
 
-Нужны PowerShell 7, Git, Node.js 24, Yarn Classic 1.22.22 и Zig 0.13.0. Для запуска Modern нужен установленный Winamp 5.666 со штатным скином. Если он установлен вне Program Files, укажите его папку в переменной `YAAMP_WINAMP`.
+1. Установите **Winamp 5.666 Full (build 3516)** со скином **Winamp Modern** и включённой медиатекой. На странице загрузки выберите Full (Multi-national installer). [Скачать Winamp 5.666](https://meggamusic.co.uk/winamp/Winamp_Download.htm)
+2. Запустите Yaamp Modern. Установщик создаёт ярлык. Портативное приложение запускается напрямую. Если Yaamp Modern не найдёт Winamp, укажите папку с `winamp.exe`.
+3. В Winamp нажмите **ML**, выберите **Яндекс Музыка** и нажмите **Войти**.
+
+В загрузки GitHub входят приложение Yaamp Modern и его плагин. Оригинальный Winamp и скины берутся из вашей установки. Yaamp Modern использует собственный профиль Winamp. Windows DPAPI защищает сохранённый сеанс для текущего пользователя.
+
+## Сборка
+
+Нужны Windows x64, PowerShell 7, Git, Node.js 24, Yarn Classic 1.22.22 и Zig 0.13.0.
 
 ```powershell
 pwsh -File ./prepare.ps1
 Set-Location local-build
 yarn install --frozen-lockfile
-Push-Location webamp
-yarn install --frozen-lockfile --ignore-engines
-Pop-Location
-pwsh -File ./scripts/build-native.ps1
-$env:NODE_OPTIONS = '--openssl-legacy-provider'
-yarn build
-./node_modules/.bin/electron-builder.cmd --win nsis portable --x64 --config.win.signAndEditExecutable=false --config.npmRebuild=false --config.electronDist=node_modules/electron/dist --publish never
+pwsh -File ./scripts/build-public.ps1
 ```
 
-Установщик и портативный EXE появятся в `local-build/artifacts`. Установщик создаёт ярлыки на рабочем столе и в меню «Пуск». Портативная версия хранит настройки в папке `VRT-MUSIC-data` рядом с EXE.
+Сборки появятся в `local-build/artifacts-public`. `prepare.ps1` получает фиксированный коммит Yaamp и накладывает изменения из `overlay`. Публичная сборка использует штатный Winamp Modern. Рендерер Webamp для Classic в неё не входит.
 
-Репозиторий содержит исходники изменений VRT в папке `overlay`. Скрипт `prepare.ps1` получает фиксированный коммит Yaamp и накладывает изменения локально. Скины, демо-аудио Winamp и готовые EXE в этой публикации отсутствуют. Исходная база и её уведомления об авторстве доступны у авторов Yaamp и Webamp. [Yaamp](https://github.com/umnik1/yaamp) · [Webamp](https://github.com/captbaritone/webamp)
-
-[История изменений](CHANGELOG.md) · [Совместимость с WAL](WAL.md) · [Лицензия Yaamp](LICENSE) · [Лицензия Webamp](LICENSE-Webamp.txt)
+Код проекта распространяется под MIT. Winamp и его скин используются на условиях правообладателей. Yaamp Modern — независимая интеграция. [MIT](LICENSE) · [Уведомления о правах](THIRD_PARTY_NOTICES.md) · [История изменений](CHANGELOG.md)

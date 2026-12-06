@@ -11,8 +11,15 @@ const { callMusic } = require('./ipc/music-handlers');
 const userData = require('./user-data');
 
 const clean = value => String(value ?? '').replace(/[\t\r\n]/g,' ').slice(0,4000);
-const origin = () => [process.env.YAAMP_WINAMP,process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'],'Winamp'),
-  process.env.ProgramFiles && path.join(process.env.ProgramFiles,'Winamp')].find(dir=>dir && fs.existsSync(path.join(dir,'Skins/Winamp Modern/skin.xml')));
+function isWinampDirectory(dir) {
+  return typeof dir==='string' && path.isAbsolute(dir) &&
+    ['winamp.exe','Skins/Winamp Modern/skin.xml','Plugins/gen_ff.dll',
+      'Plugins/gen_ml.dll','Plugins/in_mp3.dll'].every(file=>fs.existsSync(path.join(dir,file)));
+}
+
+const origin = () => [process.env.YAAMP_WINAMP,userData.settingsData.winampDirectory,
+  process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'],'Winamp'),
+  process.env.ProgramFiles && path.join(process.env.ProgramFiles,'Winamp')].find(isWinampDirectory);
 
 async function copyTree(source,dest) {
   const stat=await fs.promises.stat(source);
@@ -43,6 +50,7 @@ async function runtime(source) {
 }
 
 exports.available=()=>process.platform==='win32' && !!origin();
+exports.isWinampDirectory=isWinampDirectory;
 exports.launch=async function launch({login,classic}) {
   const home=await runtime(origin());
   // URLs from a previous local proxy are tied to that process. Keep local files.
@@ -218,7 +226,7 @@ exports.launch=async function launch({login,classic}) {
           if(await login())line('SIGNED_IN',0);
           return;
         }
-        if(op==='CLASSIC'){switching=true;line('EXIT',0);return;}
+        if(op==='CLASSIC'&&classic){switching=true;line('EXIT',0);return;}
         if(op==='VIEW'){
           generation=n;
           line("ACCOUNT", n, userData.yaAuthToken ? 1 : 0);
@@ -273,11 +281,13 @@ exports.launch=async function launch({login,classic}) {
   const listen=(srv,...args)=>new Promise((resolve,reject)=>{srv.once('error',reject);srv.listen(...args,resolve);});
   await listen(server,0,'127.0.0.1');
   try{await listen(pipe,pipeName);}catch(e){server.close();throw e;}
-  child=spawn(path.join(home,'winamp.exe'),['/NEW','/NOREG'],{cwd:home,env:{...process.env,YAAMP_LIBRARY_PIPE:pipeName},stdio:'ignore'});
+  child=spawn(path.join(home,'winamp.exe'),['/NEW','/NOREG'],{
+    cwd:home,env:{...process.env,YAAMP_LIBRARY_PIPE:pipeName,YAAMP_NATIVE_ONLY:classic?'0':'1'},stdio:'ignore',
+  });
   const startupTimeout=setTimeout(()=>{
     child.kill();
     dialog.showErrorBox('Winamp Modern','Winamp не загрузил модуль Яндекс Музыки.');
-  }, 20000);
+  }, 60000);
   const wavePoll=setInterval(()=>{if(wave)line('STATUS',0);},2000);
   const close=()=>{
     clearTimeout(startupTimeout);clearInterval(wavePoll);socket?.destroy();pipe.close();server.close();

@@ -1,7 +1,7 @@
 {
-  "name": "vrt-music-winamp-edition",
-  "version": "0.3.4",
-  "description": "VRT MUSIC WINAMP EDITION",
+  "name": "yaamp-modern",
+  "version": "0.4.0",
+  "description": "Yandex Music integration for Winamp Modern",
   "main": "main.js",
   "targets": {
     "main": false
@@ -27,7 +27,7 @@
     "deploy-webamp": "yarn run build:webamp"
   },
   "homepage": "https://yaamp.ru",
-  "repository": "https://github.com/umnik1/yaamp",
+  "repository": "https://github.com/xeyej123/yaamp-modern",
   "author": "Maksim Chingin <colorless-unknown@yandex.ru>",
   "license": "MIT",
   "dependencies": {
@@ -64,8 +64,8 @@
     "Chrome 69"
   ],
   "build": {
-    "appId": "org.vrtmusic.winampedition",
-    "productName": "VRT MUSIC WINAMP EDITION",
+    "appId": "org.yaampmodern.player",
+    "productName": "Yaamp Modern",
     "copyright": "Copyright © 2025 Maksim Chingin",
     "files": [
       "main.js",
@@ -105,13 +105,13 @@
       "category": "AudioVideo"
     },
     "nsis": {
-      "shortcutName": "VRT MUSIC WINAMP EDITION",
+      "shortcutName": "Yaamp Modern",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "VRT MUSIC WINAMP EDITION Setup.exe"
+      "artifactName": "Yaamp-Modern-Setup-x64.exe"
     },
     "portable": {
-      "artifactName": "VRT MUSIC WINAMP EDITION.exe"
+      "artifactName": "Yaamp-Modern-Portable-x64.exe"
     }
   },
   "jest": {

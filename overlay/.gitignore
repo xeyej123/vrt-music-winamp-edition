@@ -9,3 +9,4 @@ native/*.dll
 native/*.lib
 native/*.pdb
 native/*.res
+artifacts-public

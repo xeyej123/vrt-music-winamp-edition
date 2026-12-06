@@ -2,9 +2,12 @@ const path = require('path');
 const url = require('url');
 const fs = require('fs');
 const electron = require('electron');
-electron.app.setName('VRT MUSIC WINAMP EDITION');
+const PRODUCT_NAME = 'Yaamp Modern';
+const NATIVE_ONLY = require('./package.json').yaampNativeOnly === true;
+const WINAMP_DOWNLOAD = 'https://meggamusic.co.uk/winamp/Winamp_Download.htm';
+electron.app.setName(PRODUCT_NAME);
 
-if (process.env.PORTABLE_EXECUTABLE_DIR) electron.app.setPath('userData', path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'VRT-MUSIC-data'));
+if (process.env.PORTABLE_EXECUTABLE_DIR) electron.app.setPath('userData', path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'Yaamp-Modern-data'));
 const interceptStreamProtocol = require('./src/node/protocol.js');
 const { createApiServer, stopApiServer } = require('./src/node/api-server.js');
 const userData = require('./src/node/user-data');
@@ -127,7 +130,43 @@ function createLogin() {
   return sessionPromise;
 }
 
+async function findWinamp(native) {
+  while (!native.available()) {
+    const choice = await electron.dialog.showMessageBox({
+      type: 'info',
+      title: PRODUCT_NAME,
+      message: 'Установите Winamp 5.666 Full',
+      detail: 'Нужны сборка 3516, скин Winamp Modern и компоненты медиатеки. После установки укажите папку с winamp.exe.',
+      buttons: ['Выбрать папку…', 'Открыть страницу загрузки', 'Закрыть'],
+      cancelId: 2,
+    });
+    if (choice.response === 2) return false;
+    if (choice.response === 1) {
+      await electron.shell.openExternal(WINAMP_DOWNLOAD);
+      continue;
+    }
+    const { canceled, filePaths } = await electron.dialog.showOpenDialog({ properties: ['openDirectory'] });
+    if (!canceled && native.isWinampDirectory(filePaths[0])) {
+      userData.settingsData.winampDirectory = filePaths[0];
+      userData.saveSettings();
+    } else if (!canceled) {
+      await electron.dialog.showMessageBox({
+        type: 'warning',
+        title: PRODUCT_NAME,
+        message: 'В этой папке не найдена полная установка Winamp с Winamp Modern.',
+      });
+    }
+  }
+  return true;
+}
+
 async function startApp() {
+  await userData.getSettingsFromFile();
+  const native = require('./src/node/native-player');
+  if (NATIVE_ONLY && !(await findWinamp(native))) {
+    app.quit();
+    return;
+  }
   await userData.getTokenFromFile();
   electron.ipcMain.handle('signedIn', () => Boolean(userData.yaAuthToken));
   electron.ipcMain.handle('signIn', createLogin);
@@ -139,11 +178,13 @@ async function startApp() {
     app.relaunch({args:process.argv.slice(1).filter(a=>a!=='--classic')});app.quit();
   });
   await registerIpcHandlers();
-  const native = require('./src/node/native-player');
-  if (native.available() && !process.argv.includes('--classic')) {
+  if (native.available() && (NATIVE_ONLY || !process.argv.includes('--classic'))) {
     nativeActive = true;
     try {
-      await native.launch({login: createLogin, classic: () => {nativeActive = false; createWindow();}});
+      await native.launch({
+        login: createLogin,
+        classic: NATIVE_ONLY ? null : () => {nativeActive = false; createWindow();},
+      });
       return;
     } catch (error) {
       electron.dialog.showErrorBox('Winamp Modern', error.message);
@@ -168,7 +209,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
-  if (nativeActive) return;
+  if (nativeActive || NATIVE_ONLY) return;
   if (mainWindowRef.get() === null) {
     createWindow();
   } else if (
